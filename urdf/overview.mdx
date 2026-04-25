@@ -1,0 +1,77 @@
+---
+title: "URDF Skill: generate and validate robot descriptions"
+description: "The URDF skill generates and validates robot description files from Python sources, keeping kinematic work separate from geometric CAD generation."
+---
+
+The URDF skill handles everything related to robot description outputs — generating `.urdf` files from Python `gen_urdf()` sources, validating kinematic structure, checking mesh references, and embedding viewer-specific pose metadata. It is intentionally separate from the CAD skill because the correctness questions are kinematic, XML, and mesh-reference oriented rather than geometric. Use the CAD skill for STEP, STL, DXF, GLB/topology artifacts and `@cad[...]` prompt references; use the URDF skill for robot links, joints, joint limits, and URDF XML.
+
+## What the URDF skill can do
+
+<CardGroup cols={2}>
+  <Card title="Generate URDF from Python" icon="code">
+    Regenerates `.urdf` outputs from Python sources that define a `gen_urdf()` envelope function returning `xml` and `urdf_output`.
+  </Card>
+  <Card title="Validate robot structure" icon="check">
+    Validates link names, joint names, parent/child references, rooted-tree structure, joint limits, and supported joint types via `yourdfpy`.
+  </Card>
+  <Card title="Check mesh references" icon="cube">
+    Verifies that visual mesh filenames are non-empty, point to supported formats, and resolve from the generated URDF location or package URI convention.
+  </Card>
+  <Card title="Compact summaries" icon="list">
+    Prints a compact robot, link, and joint summary after regeneration using the `--summary` flag — no full validation pass required.
+  </Card>
+  <Card title="Viewer pose metadata" icon="eye">
+    Embeds named robot poses as `texttocad:` namespaced XML inside the URDF so the CAD viewer can populate pose presets from generated files.
+  </Card>
+  <Card title="Isolated regeneration" icon="arrows-rotate">
+    Runs only `gen_urdf()` — never regenerates STEP, STL, GLB/topology, DXF, or CAD render artifacts alongside URDF output.
+  </Card>
+</CardGroup>
+
+## Quick start
+
+Pass the Python source file that defines `gen_urdf()` as the explicit target. Relative paths resolve from the current working directory.
+
+```bash
+# Regenerate a URDF sidecar
+python skills/urdf/scripts/gen_urdf models/path/to/robot.py
+
+# Regenerate and print a compact robot/link/joint summary
+python skills/urdf/scripts/gen_urdf models/path/to/robot.py --summary
+```
+
+Inside the text-to-cad harness you can use the repo-local virtual environment:
+
+```bash
+./.venv/bin/python skills/urdf/scripts/gen_urdf models/path/to/robot.py
+```
+
+If the active Python environment does not already provide the URDF validation runtime packages, install the skill's dependencies first:
+
+```bash
+pip install -r skills/urdf/requirements.txt
+```
+
+## URDF work vs. CAD generation
+
+URDF generation and CAD generation are separate pipelines that share mesh files but are otherwise independent.
+
+| Concern | Skill | Artifacts |
+|---|---|---|
+| Robot links, joints, kinematic limits | URDF | `.urdf` XML |
+| Visual mesh embedding | URDF (reference) / CAD (generation) | `.stl`, `.dae` |
+| Geometry, topology, assemblies | CAD | `.step`, `.stl`, `.glb`, `.dxf` |
+| Snapshots and render images | CAD | `.png` |
+
+When URDF mesh references depend on updated CAD geometry, regenerate the affected STEP or STL outputs with the CAD skill first, then regenerate the URDF target. The URDF skill does not trigger CAD rebuilds.
+
+## Learn more
+
+<CardGroup cols={2}>
+  <Card title="Generator contract and gen_urdf()" icon="file-code" href="/urdf/generator-contract">
+    The `gen_urdf()` envelope contract, viewer pose metadata, and mesh reference guidelines.
+  </Card>
+  <Card title="Editing robot links, joints, and limits" icon="sitemap" href="/urdf/robot-workflow">
+    Step-by-step edit workflow, validation interpretation, and `--summary` usage.
+  </Card>
+</CardGroup>

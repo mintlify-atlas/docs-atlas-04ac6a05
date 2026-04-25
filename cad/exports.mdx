@@ -1,0 +1,138 @@
+---
+title: 'Export CAD files: STEP, STL, DXF, GLB, and sidecars'
+description: 'Commands and options for every CAD export format: STEP, STL, DXF, GLB viewer meshes, selector topology sidecars, and snapshot renders.'
+---
+
+The CAD skill writes several artifact types from a single generation pass. Understanding which tool produces which format — and which flags control optional outputs — lets you request exactly the artifacts you need without triggering unnecessary regeneration.
+
+## STEP
+
+STEP is the primary exchange format and the source of truth for downstream consumers. Every `gen_step_part` or `gen_step_assembly` run writes the STEP file specified in the `step_output` envelope field, then derives viewer artifacts from it.
+
+<Tabs>
+  <Tab title="Part STEP">
+
+```bash
+# From a Python generator
+python <cad-skill>/scripts/gen_step_part path/to/part.py
+
+# From a direct imported STEP file
+python <cad-skill>/scripts/gen_step_part path/to/imported.step --summary
+```
+
+The tool runs `gen_step()` from the Python source and writes the `step_output` path from the envelope, plus `.<step-filename>/model.glb`, `.<step-filename>/topology.json`, and `.<step-filename>/topology.bin`.
+
+  </Tab>
+  <Tab title="Assembly STEP">
+
+```bash
+# From a Python generator
+python <cad-skill>/scripts/gen_step_assembly path/to/assembly.py --summary
+
+# From a direct imported assembly STEP file
+python <cad-skill>/scripts/gen_step_assembly path/to/imported-assembly.step --glb-tolerance 1.0
+```
+
+Assembly generation resolves instance or child node paths relative to the generator file, composes a combined STEP, and writes the same GLB and topology sidecar bundle. Assemblies may also write `.<step-filename>/components/*.glb` native component assets for part-list rendering.
+
+  </Tab>
+</Tabs>
+
+<Note>
+  `--skip-topology` is available for parts only. Assemblies always write topology sidecars. Passing `--skip-topology` to `gen_step_assembly` is rejected.
+</Note>
+
+## STL
+
+STL meshes are optional exports controlled by either an envelope field (Python generators) or a CLI flag (imported STEP/STP files).
+
+### From a Python generator
+
+Set `export_stl: true` and `stl_output` in the `gen_step()` envelope:
+
+```python
+def gen_step():
+    return {
+        "shape": my_shape,
+        "step_output": "part.step",
+        "export_stl": True,
+        "stl_output": "part.stl",
+        "stl_tolerance": 0.1,
+        "stl_angular_tolerance": 0.05,
+    }
+```
+
+### From an imported STEP file
+
+```bash
+python <cad-skill>/scripts/gen_step_part path/to/imported.step \
+  --export-stl \
+  --stl-output ../meshes/imported.stl \
+  --stl-tolerance 0.1 \
+  --stl-angular-tolerance 0.05
+```
+
+<Warning>
+  CLI flags for imported targets are not persisted. Pass them every time you regenerate the imported file.
+</Warning>
+
+## DXF
+
+DXF sidecars are generated separately from STEP. A Python source must expose `gen_dxf()` returning a `document` with a `saveas()` method and a `dxf_output` path.
+
+```bash
+python <cad-skill>/scripts/gen_dxf path/to/part.py
+python <cad-skill>/scripts/gen_dxf path/to/part.py --summary
+```
+
+`gen_dxf` runs only `gen_dxf()`. It does not regenerate STEP, GLB, topology, or STL outputs. If the same Python file also defines `gen_step()`, run `gen_step_part` separately to refresh those artifacts.
+
+```python
+def gen_dxf():
+    import ezdxf
+    doc = ezdxf.new()
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (100, 0))
+    return {
+        "document": doc,
+        "dxf_output": "profile.dxf",
+    }
+```
+
+## GLB and topology sidecars
+
+GLB meshes and topology sidecars are derived automatically during every `gen_step_part` or `gen_step_assembly` run. You do not request them explicitly.
+
+| Artifact | Path | Purpose |
+| --- | --- | --- |
+| `model.glb` | `.<step-filename>/model.glb` | Viewer mesh; input for `snapshot` |
+| `topology.json` | `.<step-filename>/topology.json` | Selector index for `@cad[...]` refs |
+| `topology.bin` | `.<step-filename>/topology.bin` | Binary selector payload |
+| `components/*.glb` | `.<step-filename>/components/` | Per-component GLBs for assembly part lists (imported assemblies) |
+
+GLB export auto-scales millimeters to meters to match the glTF Y-up convention. Use `glb_tolerance` and `glb_angular_tolerance` envelope fields or the equivalent CLI flags to control mesh fidelity.
+
+<Tip>
+  Do not hand-edit GLB, topology, or component sidecar files. They are overwritten on every regeneration and are not source of truth.
+</Tip>
+
+## Snapshot verification PNGs
+
+Snapshot renders are not a primary export format but are closely tied to GLB outputs. Use `snapshot` after generating a GLB to produce a quick verification image:
+
+```bash
+# Render a part GLB
+python <cad-skill>/scripts/snapshot path/to/.part.step/model.glb \
+  --out /tmp/cad-renders/part.png
+
+# Render an assembly GLB
+python <cad-skill>/scripts/gen_step_assembly path/to/assembly.py
+python <cad-skill>/scripts/snapshot path/to/.assembly.step/model.glb \
+  --out /tmp/cad-renders/assembly.png
+
+# Render multiple views from one mesh load
+python <cad-skill>/scripts/snapshot path/to/.part.step/model.glb \
+  --views isometric,top,right --out-dir /tmp/cad-renders
+```
+
+Write snapshot outputs to `/tmp/...` or another scratch directory outside the source CAD tree. See [Validating and reviewing CAD geometry](/cad/validation) for when to use snapshot versus non-visual checks.

@@ -1,0 +1,157 @@
+---
+title: "How the Text to CAD agent generation workflow works"
+description: "Learn how coding agents follow the describe, edit, regenerate, inspect, reference, and commit loop to build source-controlled 3D models."
+---
+
+Text to CAD is built around a repeatable six-stage loop that keeps your CAD models source-controlled and geometry-aware. Your coding agent writes and edits Python generator scripts, invokes skill tools to produce derived artifacts, and uses the CAD Explorer viewer to hand you stable `@cad[...]` references that make follow-up geometry edits precise rather than approximate. The loop is intentionally sequential — you never run generation tools and inspection tools in parallel against geometry that is still changing.
+
+<Steps>
+
+  <Step title="Describe">
+    Tell your coding agent what part, assembly, fixture, or robot you want to build. Be specific about dimensions, topology, and constraints. The agent reads the bundled skill files (`skills/cad/SKILL.md` and `skills/urdf/SKILL.md`) to understand the generator contract before writing any code.
+
+    Good descriptions include:
+    - The type of output you need (STEP part, assembly, DXF flat pattern, URDF robot)
+    - Key dimensions and units (the CAD skill works in millimeters by default)
+    - Relationships between features (holes relative to faces, joint axes relative to links)
+
+    <Tip>
+      If you have an existing model and want geometry-aware edits, open the CAD Explorer viewer first, pick the face or edge you want to modify, and paste the copied `@cad[...]` reference into your prompt. The agent can resolve the reference to exact geometry coordinates before writing any code.
+    </Tip>
+  </Step>
+
+  <Step title="Edit">
+    The agent writes or updates Python generator scripts under `models/`. Each script defines one of the skill's generator entry points:
+
+    - **Part scripts** define `gen_step()` returning a `build123d` shape
+    - **Assembly scripts** define `gen_step()` returning a composition of parts (flat `instances` or recursive `children`)
+    - **DXF scripts** define `gen_dxf()` returning flat-pattern geometry
+    - **URDF scripts** define `gen_urdf()` returning a robot description
+
+    The agent edits only the owning generator or the imported STEP source required for the requested change. It does not hand-edit generated STEP, GLB, STL, or topology artifacts — those are derived and will be overwritten on the next regeneration.
+
+    ```python
+    # Example: minimal part generator
+    from build123d import *
+
+    def gen_step():
+        with BuildPart() as part:
+            Box(50, 30, 10)
+            fillet(part.edges(), radius=2)
+        return part.part
+    ```
+
+    <Note>
+      Generated artifacts are authoritative when they differ from checked-in files. If a regenerated STEP output changes relative to what is committed, the regenerated output is correct.
+    </Note>
+  </Step>
+
+  <Step title="Regenerate">
+    Once the source script is ready, the agent regenerates explicit targets using the skill scripts. Generation is always file-targeted — the harness does not support directory-wide sweeps.
+
+    <CodeGroup>
+
+    ```bash Part STEP and viewer assets
+    ./.venv/bin/python skills/cad/scripts/gen_step_part models/path/to/source.py
+    ```
+
+    ```bash Assembly STEP and viewer assets
+    ./.venv/bin/python skills/cad/scripts/gen_step_assembly models/path/to/assembly.py
+    ```
+
+    ```bash DXF flat-pattern sidecar
+    ./.venv/bin/python skills/cad/scripts/gen_dxf models/path/to/source.py
+    ```
+
+    ```bash URDF robot description sidecar
+    ./.venv/bin/python skills/urdf/scripts/gen_urdf models/path/to/source.py
+    ```
+
+    </CodeGroup>
+
+    Each generation script writes and overwrites its configured outputs. It does not delete stale outputs if paths have changed — remove outdated artifacts manually when you rename or move a source file.
+
+    For a quick visual check without opening the viewer, render a snapshot PNG from the generated GLB:
+
+    ```bash
+    ./.venv/bin/python skills/cad/scripts/snapshot models/path/to/.source.step/model.glb \
+      --view isometric --out /tmp/cad-renders/review.png
+    ```
+
+    <Warning>
+      Do not run `gen_step_part`, `gen_step_assembly`, `cadref`, and `snapshot` in parallel against geometry that is still changing in the same edit loop. Rebuild first, then inspect, then render.
+    </Warning>
+  </Step>
+
+  <Step title="Inspect">
+    Open the CAD Explorer viewer at [http://localhost:4178](http://localhost:4178). The viewer hot-reloads when generation produces new files, so you rarely need to refresh manually.
+
+    The viewer discovers displayable entries by scanning the active directory for `.step`, `.stp`, `.stl`, `.dxf`, and `.urdf` files. Each STEP entry loads its package-local GLB and topology data for interactive display.
+
+    From the inspector panel you can:
+    - Orbit, zoom, and pan the 3D view
+    - Click faces, edges, and corners to select them
+    - Read topology data (face area, edge length, vertex coordinates) from the inspector
+    - Switch between part and assembly occurrence views
+    - Use joint sliders for URDF robot entries
+    - View DXF flat patterns for sheet-metal entries
+  </Step>
+
+  <Step title="Reference">
+    Copy `@cad[...]` prompt references from the viewer to give your agent stable handles on specific geometry. References survive file renames as long as the underlying STEP topology is consistent.
+
+    Common reference shapes:
+
+    | Reference | Selects |
+    |-----------|---------|
+    | `@cad[models/path/to/entry]` | Whole entry (all shapes) |
+    | `@cad[models/path/to/entry#f12]` | Face 12 |
+    | `@cad[models/path/to/entry#e7]` | Edge 7 |
+    | `@cad[models/path/to/entry#o1.2]` | Occurrence 1.2 in an assembly |
+    | `@cad[models/path/to/entry#o1.2.f12,f13,e7]` | Specific faces and edges on an occurrence |
+
+    Paths inside `@cad[...]` are repository-relative and omit the `.step` or `.stp` suffix. When your agent receives a reference, it resolves it against source STEP data using `cadref`:
+
+    ```bash
+    ./.venv/bin/python skills/cad/scripts/cadref inspect '@cad[models/path/to/entry]' --json
+    ```
+
+    Use `--detail --facts` when you need face normals, edge midpoints, bounding boxes, or occurrence transforms for geometry-precise edits.
+
+    <Note>
+      Treat annotated screenshots from the viewer as supporting context and `@cad[...]` refs as the authoritative handle. If they disagree, trust the ref and source geometry, then use the screenshot to understand intent.
+    </Note>
+  </Step>
+
+  <Step title="Commit">
+    When the model looks correct, commit both source scripts and generated artifacts together. Generated STEP, STL, GLB, topology, DXF, and URDF files are checked in alongside their owning Python sources so anyone cloning the repo gets a fully rendered model without running generation tools.
+
+    ```bash
+    git add models/
+    git commit -m "add bracket part with mounting holes"
+    ```
+
+    Do not store review images under `models/`. Write snapshot outputs to `/tmp/cad-renders/` or another location outside the tracked tree.
+  </Step>
+
+</Steps>
+
+## Bundled skills
+
+The harness bundles two skills that agents use to drive generation. Each skill defines a generator contract, CLI tool interface, and reference documentation that your coding agent reads before writing code.
+
+<CardGroup cols={2}>
+  <Card title="CAD skill" icon="cube" href="/cad/overview">
+    Covers STEP part and assembly generation, DXF flat patterns, GLB/topology render artifacts, snapshot rendering, and `@cad[...]` prompt references. Uses `build123d` and OpenCASCADE.
+  </Card>
+  <Card title="URDF skill" icon="robot" href="/urdf/overview">
+    Covers `gen_urdf()` robot descriptions, kinematic links, joints, joint limits, parent/child structure, visual mesh references, and URDF XML validation.
+  </Card>
+</CardGroup>
+
+## Key principles
+
+- **Edit source, regenerate artifacts.** Never hand-edit generated STEP, GLB, STL, topology, or URDF files. Edit the owning Python generator or imported STEP source, then regenerate.
+- **Explicit targets only.** Always name the specific file to regenerate. Directory-wide generation sweeps are not supported and can produce inconsistent intermediate states.
+- **Sequential per-entry loop.** Complete the edit → regenerate → inspect cycle for one entry before moving to the next. Parallel tool invocations against changing geometry produce unreliable results.
+- **Refs over screenshots.** `@cad[...]` references are stable geometry handles. Screenshots are communication aids. When they conflict, the ref and source geometry are authoritative.

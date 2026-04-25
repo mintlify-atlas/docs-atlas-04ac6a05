@@ -1,133 +1,76 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "Text to CAD: Open Source AI-Powered CAD Generation"
+description: "An open source harness for generating 3D CAD models with coding agents. Browse docs for CAD skill, URDF skill, CAD Explorer viewer, and command reference."
 ---
 
-## Setting up
+Text to CAD is an open source harness for generating 3D CAD models using coding agents. You describe the part, mechanism, or robot you want, and your agent writes Python `build123d` generator scripts that produce production-ready STEP, STL, DXF, GLB, and URDF files — all stored as source-controlled code.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Clone the repo, install dependencies, and generate your first CAD model in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Workflow" icon="arrows-rotate" href="/workflow">
+    Understand the describe → edit → regenerate → inspect loop.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="CAD Skill" icon="cube" href="/cad/overview">
+    Generate STEP, STL, DXF, GLB, and snapshot artifacts with the bundled CAD skill.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="URDF Skill" icon="robot" href="/urdf/overview">
+    Generate robot descriptions with links, joints, limits, and mesh references.
   </Card>
-</Columns>
+  <Card title="CAD Explorer" icon="eye" href="/viewer/overview">
+    Browse, inspect, and copy geometry references in the local browser-based viewer.
+  </Card>
+  <Card title="Command Reference" icon="terminal" href="/reference/commands">
+    All CLI commands for generation, inspection, and snapshot rendering.
+  </Card>
+</CardGroup>
 
-## Create beautiful pages
+## What Text to CAD does
 
-Everything you need to create world-class documentation.
+Text to CAD provides two bundled skills — **CAD** and **URDF** — plus a local **CAD Explorer** viewer. Coding agents like Claude Code and OpenAI Codex use these skills to:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+- Write Python `build123d` generator scripts under `models/`
+- Regenerate explicit STEP, STL, DXF, GLB/topology artifacts from those scripts
+- Produce URDF robot descriptions with kinematic joints and mesh references
+- Render quick review snapshots for visual confirmation
+- Copy stable `@cad[...]` prompt references so agents can make geometry-aware follow-up edits
 
-## Make your content agent ready
+Everything runs locally — no backend to host, no cloud service to configure.
 
-Make your docs work for humans and AI agents alike.
+## Key features
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
+<CardGroup cols={2}>
+  <Card title="Source-controlled models" icon="code-branch">
+    CAD models live as Python scripts in `models/`. Generated STEP, STL, and GLB files are derived artifacts regenerated on demand.
   </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
+  <Card title="Multi-format export" icon="file-export">
+    One generator script can produce STEP, STL (mesh), DXF (flat pattern), GLB (viewer), and URDF (robot) outputs.
   </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
+  <Card title="Geometry references" icon="crosshairs">
+    The `@cad[...]` reference system lets you point an agent at a specific face, edge, occurrence, or body for precise edits.
   </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
+  <Card title="Local viewer" icon="display">
+    The CAD Explorer viewer runs at `http://localhost:4178` and hot-reloads when you regenerate artifacts.
   </Card>
-</Columns>
+</CardGroup>
 
-## Need inspiration?
+## How it works
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Describe">
+    Tell your coding agent what part, assembly, fixture, or robot you want to create.
+  </Step>
+  <Step title="Edit">
+    The agent writes or updates Python generator scripts under `models/` using `build123d`.
+  </Step>
+  <Step title="Regenerate">
+    The agent runs generation scripts to produce STEP, STL, DXF, GLB, or URDF outputs.
+  </Step>
+  <Step title="Inspect">
+    Open the CAD Explorer viewer to review geometry, pick faces and edges, and copy `@cad[...]` references.
+  </Step>
+  <Step title="Commit">
+    Save both source scripts and generated artifacts together when the model is ready.
+  </Step>
+</Steps>

@@ -1,0 +1,308 @@
+---
+title: "Text to CAD generation and inspection script reference"
+description: "Complete reference for every generation, inspection, and snapshot script in the Text to CAD harness, with flags, inputs, and output descriptions."
+---
+
+The Text to CAD harness exposes a set of file-targeted scripts for generating STEP, STL, DXF, GLB, URDF, and snapshot artifacts. Run all commands from the repository root using the repo-local Python interpreter (`.venv/bin/python`) so that relative target paths resolve correctly. Each script is explicit about its target — there is no directory-wide generation.
+
+## gen_step_part
+
+Regenerates a part STEP file and its package-local viewer artifacts (GLB mesh, topology sidecars). Accepts either a generated Python part source that exposes `gen_step()`, or a direct STEP/STP file.
+
+**Syntax**
+
+```bash
+python skills/cad/scripts/gen_step_part <target>
+```
+
+**Examples**
+
+<CodeGroup>
+
+```bash Python source
+./.venv/bin/python skills/cad/scripts/gen_step_part models/path/to/part.py
+```
+
+```bash Direct STEP file
+./.venv/bin/python skills/cad/scripts/gen_step_part models/path/to/imported.step --summary
+```
+
+```bash STEP with STL export
+./.venv/bin/python skills/cad/scripts/gen_step_part models/path/to/imported.step \
+  --export-stl \
+  --stl-output ../meshes/imported.stl
+```
+
+</CodeGroup>
+
+**Flags for direct STEP/STP targets**
+
+| Flag | Description |
+|---|---|
+| `--export-stl` | Export an STL mesh alongside the STEP artifact. |
+| `--stl-output <path>` | Output path for the exported STL file. |
+| `--stl-tolerance <float>` | Linear tolerance for STL tessellation. |
+| `--stl-angular-tolerance <float>` | Angular tolerance for STL tessellation. |
+| `--glb-tolerance <float>` | Linear tolerance for GLB tessellation. |
+| `--glb-angular-tolerance <float>` | Angular tolerance for GLB tessellation. |
+| `--color <value>` | Override color applied to the exported GLB. |
+| `--skip-topology` | Emit GLB without selector topology sidecars. |
+| `--summary` | Print a compact generation summary. |
+
+<Note>
+These flags apply only to direct STEP/STP targets. Generated Python sources control all output settings through their `gen_step()` envelope fields.
+</Note>
+
+**Outputs**
+
+- `<step_output>` — the STEP file at the path declared in the generator envelope
+- `.<step-filename>/model.glb` — viewer-consumed GLB mesh
+- `.<step-filename>/topology.json` and `topology.bin` — selector topology sidecars (omitted when `--skip-topology` is passed)
+
+This tool does not run `gen_dxf()` or `gen_urdf()` and does not create missing directories.
+
+---
+
+## gen_step_assembly
+
+Regenerates an assembly STEP file and its package-local viewer artifacts. Accepts a generated Python assembly source that exposes `gen_step()` (returning flat `instances` or recursive `children`), or a direct STEP/STP file.
+
+**Syntax**
+
+```bash
+python skills/cad/scripts/gen_step_assembly <target>
+```
+
+**Examples**
+
+<CodeGroup>
+
+```bash Python source
+./.venv/bin/python skills/cad/scripts/gen_step_assembly models/path/to/assembly.py
+```
+
+```bash With summary
+./.venv/bin/python skills/cad/scripts/gen_step_assembly models/path/to/assembly.py --summary
+```
+
+```bash Direct STEP with GLB tolerance
+./.venv/bin/python skills/cad/scripts/gen_step_assembly models/path/to/imported-assembly.step \
+  --glb-tolerance 1.0
+```
+
+</CodeGroup>
+
+**Flags**
+
+| Flag | Description |
+|---|---|
+| `--summary` | Print a compact generation summary after the run. |
+| `--glb-tolerance <float>` | Linear tolerance for GLB tessellation (direct STEP targets). |
+| `--glb-angular-tolerance <float>` | Angular tolerance for GLB tessellation (direct STEP targets). |
+| `--color <value>` | Override color for direct STEP targets. |
+| `--export-stl` | Export STL (direct STEP targets). |
+| `--stl-output <path>` | STL output path (direct STEP targets). |
+| `--stl-tolerance <float>` | STL linear tolerance (direct STEP targets). |
+| `--stl-angular-tolerance <float>` | STL angular tolerance (direct STEP targets). |
+
+<Warning>
+`--skip-topology` is rejected for assembly targets. Topology sidecars are always written for assemblies.
+</Warning>
+
+**Outputs**
+
+- `<step_output>` — the assembled STEP file
+- `.<step-filename>/model.glb` — viewer-consumed GLB mesh
+- `.<step-filename>/topology.json` and `topology.bin` — selector topology sidecars
+- `.<step-filename>/components/*.glb` — per-component native assets for imported STEP assemblies (when source information is available)
+
+This tool does not run `gen_dxf()` or `gen_urdf()` and does not create missing directories.
+
+---
+
+## gen_dxf
+
+Regenerates DXF outputs from a Python source file. The source must define a `gen_dxf()` function returning an envelope with `document` and `dxf_output`.
+
+**Syntax**
+
+```bash
+python skills/cad/scripts/gen_dxf <target>
+```
+
+**Examples**
+
+<CodeGroup>
+
+```bash Basic
+./.venv/bin/python skills/cad/scripts/gen_dxf models/path/to/part.py
+```
+
+```bash With summary
+./.venv/bin/python skills/cad/scripts/gen_dxf models/path/to/part.py --summary
+```
+
+</CodeGroup>
+
+**Flags**
+
+| Flag | Description |
+|---|---|
+| `--summary` | Print a compact generation summary after the run. |
+
+<Note>
+This tool runs only `gen_dxf()`. It does not regenerate STEP, GLB/topology, STL, or URDF outputs. Direct STEP/STP files are not accepted — the target must be a Python source with a `gen_dxf()` function.
+</Note>
+
+---
+
+## gen_urdf
+
+Regenerates URDF outputs from a Python source file. The source must define a `gen_urdf()` function returning an envelope with `xml` and `urdf_output`.
+
+**Syntax**
+
+```bash
+python skills/urdf/scripts/gen_urdf <target>
+```
+
+**Examples**
+
+<CodeGroup>
+
+```bash Basic
+./.venv/bin/python skills/urdf/scripts/gen_urdf models/path/to/assembly.py
+```
+
+```bash With summary
+./.venv/bin/python skills/urdf/scripts/gen_urdf models/path/to/assembly.py --summary
+```
+
+</CodeGroup>
+
+**Flags**
+
+| Flag | Description |
+|---|---|
+| `--summary` | Print a compact generation summary after the run. |
+
+<Note>
+This tool runs only `gen_urdf()`. It does not regenerate STEP, GLB/topology, STL, or DXF outputs. Relative targets resolve from the current working directory.
+</Note>
+
+---
+
+## cadref
+
+`cadref` resolves `@cad[...]` prompt references directly from STEP entry files, returning structured geometry facts. Run it from the directory that makes your target paths resolve.
+
+**Syntax**
+
+```bash
+python skills/cad/scripts/cadref <subcommand> [args] [flags]
+```
+
+**Subcommands**
+
+<CodeGroup>
+
+```bash inspect — whole entry
+./.venv/bin/python skills/cad/scripts/cadref \
+  inspect '@cad[models/path/to/entry]' --json
+```
+
+```bash inspect — face with facts
+./.venv/bin/python skills/cad/scripts/cadref \
+  inspect '@cad[models/path/to/entry#f10]' --detail --facts --json
+```
+
+```bash inspect — multiple refs
+./.venv/bin/python skills/cad/scripts/cadref \
+  inspect --refs \
+    '@cad[models/path/to/assembly#o1.1.1.f10]' \
+    '@cad[models/path/to/assembly#o1.1.1.e20]' \
+  --detail --facts --json
+```
+
+```bash planes
+./.venv/bin/python skills/cad/scripts/cadref \
+  planes '@cad[models/path/to/entry]' --json
+```
+
+```bash diff
+./.venv/bin/python skills/cad/scripts/cadref \
+  diff models/path/to/before models/path/to/after --json
+```
+
+</CodeGroup>
+
+**inspect flags**
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit structured JSON output. |
+| `--detail` | Include per-selection geometry facts (bbox, center, surface params, adjacency). |
+| `--facts` | Emit compact `entryFacts` and per-selection `geometryFacts` summaries. |
+| `--topology` | Include full selector lists for whole-entry refs (expensive for large STEP files). |
+| `--refs <ref> [<ref>...]` | Inspect multiple `@cad[...]` refs in a single call. |
+| `--input-file <path>` | Read refs from a file instead of a positional argument. |
+
+**Output summary**
+
+- `inspect --json` — per-token STEP context, resolution status, and a cheap summary (bounds, occurrence count, face/edge/vertex counts). Add `--detail --facts` for geometry facts on selected faces or edges.
+- `planes --json` — grouped major planar-face bands keyed by dominant axis and plane coordinate; useful for identifying walls and plates without relying on screenshots.
+- `diff --json` — left/right entry summaries, selector-level topology/geometry/bbox change flags, and count deltas; useful for before/after validation after a geometry edit.
+
+---
+
+## snapshot
+
+Renders verification PNG images from generated GLB outputs or STL meshes. The input mesh must already exist — `snapshot` does not call any generation tool.
+
+**Syntax**
+
+```bash
+python skills/cad/scripts/snapshot <target> [flags]
+```
+
+**Supported inputs**
+
+- Part GLB: `path/to/.part.step/model.glb`
+- Assembly GLB: `path/to/.assembly.step/model.glb`
+- Part STL: `path/to/part.stl`
+
+**Examples**
+
+<CodeGroup>
+
+```bash Single isometric view
+./.venv/bin/python skills/cad/scripts/snapshot models/path/to/.part.step/model.glb \
+  --view isometric --out /tmp/cad-renders/review.png
+```
+
+```bash Multiple views to directory
+./.venv/bin/python skills/cad/scripts/snapshot models/path/to/.part.step/model.glb \
+  --views isometric,top,right --out-dir /tmp/cad-renders
+```
+
+```bash Align to a face ref
+./.venv/bin/python skills/cad/scripts/snapshot models/path/to/.part.step/model.glb \
+  --align-ref '@cad[models/path/to/part#f2]' \
+  --out /tmp/cad-renders/part-aligned.png
+```
+
+</CodeGroup>
+
+**Flags**
+
+| Flag | Description |
+|---|---|
+| `--view <name>` | Render a single fixed view. One of: `front`, `back`, `left`, `right`, `top`, `bottom`, `isometric`. |
+| `--out <path>` | Output path for a single-view PNG. Store renders under `/tmp/`, not `models/`. |
+| `--views <list>` | Comma-separated list of views, or `all`, to render in a single mesh load. Requires `--out-dir`. |
+| `--out-dir <path>` | Output directory when rendering multiple views. |
+| `--align-ref <@cad[...]>` | Resolve one face or edge ref and choose the closest orthographic view automatically. |
+
+<Note>
+Python assembly source files are not accepted as snapshot inputs. If the GLB is stale, regenerate it first with `gen_step_assembly`, then run `snapshot` against the generated GLB.
+</Note>

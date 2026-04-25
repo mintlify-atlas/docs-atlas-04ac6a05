@@ -1,0 +1,151 @@
+---
+title: "Editing robot links, joints, and limits in URDF files"
+description: "Step-by-step workflow for editing URDF links, joints, and limits, interpreting gen_urdf --summary output, and syncing mesh references."
+---
+
+All robot description edits start with the Python source that defines `gen_urdf()` — not the generated `.urdf` file. The `.urdf` output is a derived artifact. Editing it directly will be overwritten the next time the source is regenerated. This workflow keeps the Python source as the single source of truth and uses `scripts/gen_urdf` to produce a validated output file.
+
+## Edit workflow
+
+<Steps>
+  <Step title="Find the Python source">
+    Locate the `.py` file that defines `gen_urdf()` for the robot you want to edit. In the text-to-cad harness, these files live under `models/`. Do not edit the `.urdf` file directly.
+
+    ```bash
+    # Example source location in the harness
+    models/robots/my_arm/my_arm.py
+    ```
+  </Step>
+
+  <Step title="Edit the source deliberately">
+    Make changes to links, joints, limits, axes, origins, inertials, materials, mesh filenames, or `texttocad:` pose metadata inside the Python `gen_urdf()` function.
+
+    Common things to edit:
+
+    - **Link names** — must be unique and non-empty across the robot
+    - **Joint type** — `fixed`, `continuous`, `revolute`, or `prismatic`
+    - **Joint limits** — `lower` and `upper` in radians (revolute/prismatic) or unconstrained (continuous)
+    - **Joint axis** — `xyz` unit vector for the rotation or translation axis
+    - **Joint origin** — `xyz` position and `rpy` rotation relative to the parent link frame
+    - **Inertial properties** — mass, center of mass, inertia tensor
+    - **Visual mesh filenames** — paths relative to the generated `.urdf` or package URIs
+    - **Viewer pose presets** — `texttocad:pose` entries inside `<texttocad:poses>`
+  </Step>
+
+  <Step title="Regenerate the URDF target">
+    Run `scripts/gen_urdf` with the Python source as the explicit target. Relative paths resolve from the current working directory.
+
+    ```bash
+    python skills/urdf/scripts/gen_urdf models/robots/my_arm/my_arm.py
+    ```
+
+    Inside the text-to-cad harness, prefer the repo-local virtual environment:
+
+    ```bash
+    ./.venv/bin/python skills/urdf/scripts/gen_urdf models/robots/my_arm/my_arm.py
+    ```
+
+    <Note>
+      Pass the Python source file, not the generated `.urdf` file. The tool resolves the output path from the `urdf_output` field returned by `gen_urdf()`.
+    </Note>
+  </Step>
+
+  <Step title="Check the summary output">
+    Add `--summary` to print a compact robot, link, and joint check without running a full validation pass. This is the fastest way to confirm structural changes landed correctly.
+
+    ```bash
+    ./.venv/bin/python skills/urdf/scripts/gen_urdf models/robots/my_arm/my_arm.py --summary
+    ```
+
+    The summary output shows the robot name, link count, joint count, and each joint's type, parent, and child. Use it to verify:
+
+    - every link you added appears
+    - every joint connects the right parent and child
+    - joint types match your intent (`revolute`, `fixed`, etc.)
+  </Step>
+
+  <Step title="Regenerate mesh outputs if needed">
+    If you changed visual mesh filenames or if the underlying CAD geometry changed, regenerate the affected STL or STEP outputs with the CAD skill before treating the URDF as complete.
+
+    ```bash
+    # Regenerate a STEP/STL source whose mesh the URDF references
+    ./.venv/bin/python skills/cad/scripts/gen_step_part models/robots/my_arm/forearm.py
+    ```
+
+    Confirm the regenerated mesh files exist at the paths the URDF expects, then re-run `gen_urdf` to pick up any path changes.
+  </Step>
+</Steps>
+
+## Link and joint editing reference
+
+### Supported joint types
+
+| Type | Limits required | Typical use |
+|---|---|---|
+| `fixed` | No | Rigid connections between links |
+| `continuous` | No | Wheels, rollers — unlimited rotation |
+| `revolute` | Yes (`lower`, `upper`) | Servo joints with angular travel limits |
+| `prismatic` | Yes (`lower`, `upper`) | Linear actuators with stroke limits |
+
+### Joint limit attributes
+
+For `revolute` and `prismatic` joints, `<limit>` is required:
+
+```xml
+<joint name="elbow" type="revolute">
+  <parent link="upper_arm"/>
+  <child link="forearm"/>
+  <axis xyz="0 1 0"/>
+  <limit lower="-1.57" upper="1.57" effort="10" velocity="1"/>
+</joint>
+```
+
+<Tip>
+  Revolute and prismatic limit values are in radians and metres respectively — matching the standard URDF convention. Viewer pose `value` attributes use degrees for revolute/continuous joints; those conversions are handled by the viewer, not the URDF.
+</Tip>
+
+### Kinematic tree constraints
+
+The URDF validator enforces:
+
+- exactly one root link (a link with no parent joint)
+- each child link has at most one parent
+- the link/joint graph is connected and acyclic
+- the robot has exactly `links − 1` joints unless the design intentionally uses a different structure
+
+## Validation: `--summary` vs. full validation
+
+| Situation | Use |
+|---|---|
+| Quick sanity-check after regeneration | `--summary` |
+| Confirming link/joint names and types are correct | `--summary` |
+| Validating XML structure, mesh references, and `yourdfpy` structural checks | Full validation (omit `--summary`) |
+| CI or pre-commit verification | Full validation |
+
+`--summary` is fast and does not require `yourdfpy`'s full structural analysis. Use full validation when you need to confirm that mesh files resolve correctly and that the URDF passes all structural checks before committing or handing off to a downstream consumer.
+
+<Note>
+  Full validation requires `yourdfpy` to be installed in the active Python environment. If it is missing, install the skill's runtime dependencies: `pip install -r skills/urdf/requirements.txt`.
+</Note>
+
+## Mesh references and CAD skill outputs
+
+URDF mesh references and CAD-generated mesh files are managed by separate tools. The relationship is:
+
+1. The CAD skill generates `.stl` (or `.step`, `.glb`) files as geometry artifacts.
+2. The URDF source references those mesh filenames in `<mesh filename="..."/>` elements.
+3. `scripts/gen_urdf` writes the URDF XML — it does not regenerate mesh files.
+
+When a CAD source changes, the affected STL or STEP files must be regenerated with the CAD skill **before** the URDF is considered consistent. The correct order is always: **CAD first, then URDF**.
+
+```bash
+# 1. Regenerate changed CAD geometry
+./.venv/bin/python skills/cad/scripts/gen_step_part models/robots/my_arm/forearm.py
+
+# 2. Then regenerate the URDF that references the updated mesh
+./.venv/bin/python skills/urdf/scripts/gen_urdf models/robots/my_arm/my_arm.py --summary
+```
+
+<Tip>
+  Do not derive CAD placement from the URDF XML. Always derive visual mesh references from the same assembly or source data that owns the CAD instance payload. The URDF is downstream of the CAD geometry, not the other way around.
+</Tip>

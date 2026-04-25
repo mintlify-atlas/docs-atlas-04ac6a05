@@ -1,0 +1,92 @@
+---
+title: "Axis conventions and units in Text to CAD generators"
+description: "Y-up axis conventions, millimeter-to-meter GLB scaling, snapshot camera presets, and guidance for handling Z-up geometry in Text to CAD generators."
+---
+
+All derived render artifacts in the Text to CAD harness flow through a Y-up, meters pipeline. Neither `build123d` nor the STEP format imposes an up-axis on raw geometry, so a generator that builds with Z as the height axis will render rotated in the CAD Explorer viewer, in snapshot output, and in any downstream Y-up consumer. Understanding these conventions before writing a generator avoids orientation drift that compounds across booleans, fillets, and assembly placement.
+
+## Y-up convention
+
+Write generators with **Y as the height axis**:
+
+- Build profiles in the **XY plane**, with Y representing height.
+- Extrude along **Z** for depth or width.
+- Keep the part's floor at `Y = 0` unless the design requires a different origin.
+
+This keeps geometry aligned with the viewer, snapshot camera presets, and the glTF scene from the first line of the generator, without any post-hoc rotation.
+
+```python
+from build123d import *
+
+def gen_step():
+    # Y-up bracket: profile in XY plane, extruded along Z
+    with BuildPart() as part:
+        with BuildSketch(Plane.XY) as sk:
+            Rectangle(60, 40)           # width=60, height=40 (Y-up)
+        extrude(amount=5)               # depth along Z
+
+    return dict(
+        shape=part.part,
+        step_output="bracket.step",
+    )
+```
+
+## GLB export and unit scaling
+
+GLB files produced by `build123d.export_gltf` follow the glTF Y-up convention and **auto-scale millimeters to meters**. A generator that works in millimeters (the `build123d` default) will have its geometry scaled by `1/1000` in the exported GLB. This is correct and expected — glTF consumers (including the CAD Explorer viewer and `snapshot`) treat one glTF unit as one meter.
+
+<Tip>
+Keep generator geometry in millimeters. The GLB pipeline handles the unit conversion automatically. Do not manually scale geometry before returning it from `gen_step()` to compensate for the GLB scaling.
+</Tip>
+
+## Snapshot camera presets
+
+All fixed-view camera presets in the `snapshot` script use `up = (0, 1, 0)`:
+
+| View | Description |
+|---|---|
+| `front` | Looking along -Z toward the XY face. |
+| `back` | Looking along +Z toward the XY face. |
+| `left` | Looking along +X toward the YZ face. |
+| `right` | Looking along -X toward the YZ face. |
+| `top` | Looking down along -Y. |
+| `bottom` | Looking up along +Y. |
+| `isometric` | Diagonal view from above; standard engineering isometric. |
+
+A part built Y-up will appear correctly oriented in all presets. A part built Z-up will appear lying on its side in the `front` preset and standing upright in the `top` preset.
+
+## CAD Explorer viewer
+
+The CAD Explorer viewer is a Y-up three.js scene. GLB assets produced by the harness are consumed directly in this scene. A Y-up generator produces a GLB that sits naturally on the scene floor; a Z-up generator produces a GLB that appears rotated 90° in the viewer without any manual correction.
+
+## Handling Z-up geometry
+
+<Warning>
+Generators that inherit or import Z-up geometry — for example, STEP files authored in mechanical CAD tools that default to Z-up — will render rotated in both the viewer and `snapshot` output. Do not silently accept this orientation mismatch; it will cause misaligned assemblies and incorrect `@cad[...]` face/plane references.
+</Warning>
+
+If you cannot change the source geometry, apply a terminal rotation before returning from `gen_step()`:
+
+```python
+from build123d import *
+
+def gen_step():
+    # Import or build geometry that is Z-up
+    shape = import_step("source-z-up.step")
+
+    # Rotate -90° around X to convert Z-up → Y-up
+    shape = shape.rotate(Axis.X, -90)
+
+    return dict(
+        shape=shape,
+        step_output="part.step",
+    )
+```
+
+<Tip>
+Building Y-up from the start is always preferable to applying a terminal rotation. Post-hoc rotations can introduce orientation drift when geometry is further transformed by boolean operations, fillets, or assembly placement — each of which compounds any upstream misalignment.
+</Tip>
+
+## STEP files and up-axis encoding
+
+STEP files carry coordinates exactly as written and **do not encode an up-axis**. A STEP file exported from a Z-up tool contains Z-up coordinates with no metadata declaring that convention. Downstream consumers — Isaac Sim, ROS, custom importers — must apply their own conversion on import if they require a different axis orientation. The Text to CAD harness does not inject any axis metadata into exported STEP files.

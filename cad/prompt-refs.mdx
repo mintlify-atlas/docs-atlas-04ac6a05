@@ -1,0 +1,144 @@
+---
+title: 'Geometry references with @cad[...] selector syntax'
+description: 'How to read, write, and resolve @cad[...] prompt reference tokens — occurrence, face, edge, corner, and grouped selectors — using cadref.'
+---
+
+The viewer and prompt UX produce `@cad[...]` tokens that act as stable handles into STEP geometry. These handles survive regeneration as long as the referenced topology is unchanged, making them reliable anchors for geometry edits, face-level queries, and before/after comparisons. This page documents the full token grammar, the `cadref` commands that resolve them, and how to handle stale refs after topology-changing edits.
+
+## Token shapes
+
+Parse the leading `@cad[...]` token on each line as the reference. Any descriptive prose after the closing bracket is not part of the identifier.
+
+`<cad-path>` is a path **without** the `.step` or `.stp` suffix. In the text-to-cad harness, copied refs include the `models/` directory — for example `@cad[models/robot/base]`.
+
+### Whole STEP file
+
+```
+@cad[<cad-path>]
+```
+
+Resolves to the entire STEP entry. `cadref inspect` returns a cheap summary (bounds, occurrence count, shape/face/edge/vertex counts) without dumping full selector lists. Pass `--topology` to get full selector lists.
+
+### Occurrence
+
+```
+@cad[<cad-path>#o1.2]
+```
+
+Selects a specific occurrence by its dotted occurrence path. In a multi-body or assembly STEP, occurrences nest as `o1`, `o1.2`, `o1.2.3`, etc.
+
+### Body/shape
+
+```
+@cad[<cad-path>#o1.2.s3]
+```
+
+Selects body (shape) number 3 within occurrence `o1.2`.
+
+### Face
+
+```
+@cad[<cad-path>#o1.2.f12]
+```
+
+Selects face 12 within occurrence `o1.2`.
+
+### Edge
+
+```
+@cad[<cad-path>#o1.2.e7]
+```
+
+Selects edge 7 within occurrence `o1.2`.
+
+### Corner (vertex)
+
+```
+@cad[<cad-path>#o1.2.v4]
+```
+
+Selects vertex 4 within occurrence `o1.2`.
+
+### Compact single-occurrence aliases
+
+When a STEP entry has a single top-level occurrence, you may omit the `o<path>.` prefix:
+
+```
+@cad[<cad-path>#s3]
+@cad[<cad-path>#f12]
+@cad[<cad-path>#e7]
+@cad[<cad-path>#v4]
+```
+
+These are shorthand for `@cad[<cad-path>#o1.s3]`, `@cad[<cad-path>#o1.f12]`, etc.
+
+### Grouped selectors
+
+Multiple selectors on the same occurrence can be collapsed into a single token using a comma-separated list:
+
+```
+@cad[<cad-path>#o1.2.f12,f13,e7,v4]
+```
+
+This selects face 12, face 13, edge 7, and vertex 4 all within occurrence `o1.2`.
+
+## cadref inspect
+
+Use `cadref inspect` to resolve any `@cad[...]` token into geometry facts.
+
+```bash
+# Resolve a whole-entry ref (cheap summary)
+python <cad-skill>/scripts/cadref inspect '@cad[models/path/to/entry]' --json
+
+# Resolve a face ref with full geometry facts
+python <cad-skill>/scripts/cadref inspect '@cad[models/path/to/entry#f10]' --detail --facts --json
+
+# Resolve multiple refs in one call
+python <cad-skill>/scripts/cadref inspect \
+  --refs '@cad[models/path/to/assembly#o1.1.1.f10]' \
+         '@cad[models/path/to/assembly#o1.1.1.e20]' \
+  --detail --facts --json
+
+# Read refs from a file or stdin
+python <cad-skill>/scripts/cadref inspect --input-file /tmp/prompt.txt --json
+cat /tmp/prompt.txt | python <cad-skill>/scripts/cadref inspect --json
+```
+
+`inspect --json` returns per-token STEP context (`cadPath`, source STEP path, STEP hash), resolution status (`resolved` or `error`), and geometry facts when `--detail --facts` is passed, including bbox, center, surface or curve parameters, and adjacency selectors.
+
+<Tip>
+  Use `--detail --facts` for face, edge, corner, or occurrence-specific edits. For whole-entry refs on large STEP files, omit `--topology` to avoid dumping every selector list.
+</Tip>
+
+## cadref planes
+
+Use `cadref planes` to identify the major coplanar face groups of a part instead of inferring wall or plate faces from screenshots.
+
+```bash
+python <cad-skill>/scripts/cadref planes models/path/to/entry --json
+python <cad-skill>/scripts/cadref planes '@cad[models/path/to/entry]' --json
+```
+
+`planes --json` returns grouped planar-face bands keyed by dominant axis and plane coordinate, with total area, face count, merged bounding box, and contributing selectors for each group.
+
+## cadref diff
+
+Use `cadref diff` to compare two STEP entries selector-by-selector — for example, a version before and after an edit.
+
+```bash
+python <cad-skill>/scripts/cadref diff models/path/to/before models/path/to/after --json
+```
+
+`diff --json` returns left/right entry summaries, `topologyChanged`, `geometryChanged`, and `bboxChanged` flags, face/edge/shape count deltas, and bbox center/size deltas. Use this for before/after checks when a change may have invalidated existing prompt refs or moved important planes.
+
+## Stale ref handling
+
+In a normal agent workflow, assume one thread is working on one CAD entry at a time with no out-of-band manual edits.
+
+- After any topology-changing operation (boolean split, large cut, fillet, chamfer, or same-domain unify), regenerate the affected STEP output and re-resolve old face or edge ordinals before relying on them again.
+- If a selector no longer resolves against current topology, `cadref inspect` returns a structured error and exits non-zero.
+- Use `cadref diff` to check whether a change invalidated old refs before reusing them.
+
+<Warning>
+  Do not inspect viewer runtime assets to interpret prompt refs. Resolve refs from source STEP data using `cadref`. If a screenshot and a ref disagree, trust the ref and use the screenshot only to understand intent.
+</Warning>

@@ -1,0 +1,86 @@
+{
+  "projectType": "ai-ml",
+  "projectName": "Text to CAD",
+  "projectDescription": "An open source harness for generating 3D CAD models with coding agents using Python build123d scripts, exporting STEP, STL, DXF, GLB, and URDF files, with a local browser-based CAD Explorer viewer.",
+  "theme": "palm",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "workflow"
+            ]
+          },
+          {
+            "group": "CAD Skill",
+            "pages": [
+              "cad/overview",
+              "cad/generator-contract",
+              "cad/exports",
+              "cad/prompt-refs",
+              "cad/validation"
+            ]
+          },
+          {
+            "group": "URDF Skill",
+            "pages": [
+              "urdf/overview",
+              "urdf/generator-contract",
+              "urdf/robot-workflow"
+            ]
+          },
+          {
+            "group": "CAD Explorer Viewer",
+            "pages": [
+              "viewer/overview",
+              "viewer/data-model",
+              "viewer/persistence"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/commands",
+              "reference/python-environment",
+              "reference/axis-and-units"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Generate parametric CAD models from natural language using coding agents (Claude Code, Codex)",
+    "Export to multiple formats: STEP, STL, DXF, GLB, and URDF robot descriptions",
+    "Local CAD Explorer browser-based viewer with real-time hot reload",
+    "Stable @cad[...] prompt references for geometry-aware follow-up edits",
+    "Built-in snapshot rendering for quick visual review during iteration",
+    "URDF skill for robot link/joint descriptions with kinematic validation",
+    "Source-controlled CAD models stored as Python build123d scripts",
+    "Assembly support with hierarchical part composition and occurrence trees"
+  ],
+  "publicApiSurface": [
+    "gen_step() — part and assembly generator contract (returns shape + step_output)",
+    "gen_dxf() — DXF flat-pattern generator contract (returns document + dxf_output)",
+    "gen_urdf() — URDF robot description generator contract",
+    "scripts/gen_step_part — regenerate part STEP and viewer artifacts",
+    "scripts/gen_step_assembly — regenerate assembly STEP and viewer artifacts",
+    "scripts/gen_dxf — regenerate DXF sidecar from Python source",
+    "scripts/gen_urdf — regenerate URDF from Python source",
+    "scripts/cadref inspect — inspect @cad[...] prompt references and geometry facts",
+    "scripts/snapshot — render review PNG snapshots",
+    "@cad[<path>] — whole STEP entry reference",
+    "@cad[<path>#o1.2] — occurrence reference",
+    "@cad[<path>#f12] — face selector reference",
+    "@cad[<path>#e7] — edge selector reference",
+    "@cad[<path>#v4] — corner/vertex selector reference"
+  ]
+}

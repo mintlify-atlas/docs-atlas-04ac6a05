@@ -1,0 +1,64 @@
+---
+title: 'CAD Skill: script-driven CAD generation and export'
+description: 'Script-driven CAD generation, inspection, and validation for STEP, STL, DXF, GLB, and prompt-reference artifacts using build123d Python.'
+---
+
+The CAD skill provides a set of file-targeted scripts that generate, inspect, and validate CAD artifacts from Python source files and imported STEP/STP files. It operates independently of any harness root, so you can use it inside the text-to-cad harness, in the standalone `cad-skill` repo, or in any project that provides the required Python environment.
+
+Treat generator scripts and imported STEP files as the source of truth. Never hand-edit generated STEP, STL, GLB, topology, or DXF outputs — regenerate them from their owning sources using the skill commands.
+
+## What the CAD skill can do
+
+<CardGroup cols={2}>
+  <Card title="Generate part STEP" icon="cube">
+    Run `gen_step_part` against a Python source with `gen_step()` to produce a STEP file, viewer-ready GLB, and selector topology sidecars.
+  </Card>
+  <Card title="Generate assembly STEP" icon="cubes">
+    Run `gen_step_assembly` to compose multi-part assemblies from flat instances or a recursive children tree, plus GLB and topology sidecars.
+  </Card>
+  <Card title="Export DXF drawings" icon="ruler-combined">
+    Run `gen_dxf` against a source that defines `gen_dxf()` to produce DXF sidecars for 2D drawings and cut files.
+  </Card>
+  <Card title="Export STL meshes" icon="triangle">
+    Emit STL alongside STEP via envelope fields or `--export-stl` CLI flags on imported STEP/STP targets.
+  </Card>
+  <Card title="Inspect prompt refs" icon="magnifying-glass">
+    Use `cadref inspect` to resolve `@cad[...]` handles into geometry facts — bounds, occurrence counts, face/edge selectors, and more.
+  </Card>
+  <Card title="Render review snapshots" icon="camera">
+    Use `snapshot` to produce quick verification PNGs from GLB or STL meshes without running a full viewer.
+  </Card>
+</CardGroup>
+
+## Commands
+
+Run each command from the project directory that owns the target files. Relative paths resolve from the current working directory, not from a harness root.
+
+| Script | Purpose |
+| --- | --- |
+| `scripts/gen_step_part` | Regenerate a part STEP file, GLB, and topology sidecars |
+| `scripts/gen_step_assembly` | Regenerate an assembly STEP file, GLB, and topology sidecars |
+| `scripts/gen_dxf` | Regenerate a DXF sidecar from a `gen_dxf()` source |
+| `scripts/cadref` | Inspect, compare, and resolve `@cad[...]` prompt references |
+| `scripts/snapshot` | Render a verification PNG from a GLB or STL mesh |
+
+```bash
+python <cad-skill>/scripts/gen_step_part path/to/part.py
+python <cad-skill>/scripts/gen_step_assembly path/to/assembly.py --summary
+python <cad-skill>/scripts/gen_dxf path/to/drawing.py
+python <cad-skill>/scripts/cadref inspect '@cad[path/to/entry]' --json
+python <cad-skill>/scripts/snapshot path/to/.part.step/model.glb --view isometric --out /tmp/cad-review.png
+```
+
+Install skill runtime dependencies when the active Python environment does not already provide them:
+
+```bash
+pip install -r <cad-skill>/requirements.txt
+```
+
+## Learn more
+
+- [Generator contract and source types](/cad/generator-contract) — envelope fields, generator rules, axis conventions
+- [Export formats](/cad/exports) — STEP, STL, DXF, GLB, and topology sidecars
+- [Geometry references with @cad\[...\]](/cad/prompt-refs) — reference token shapes, cadref commands, stale-ref handling
+- [Validating and reviewing CAD geometry](/cad/validation) — validation policy, snapshot usage, cadref diff and planes

@@ -1,0 +1,109 @@
+---
+title: "How the CAD Explorer discovers and loads file types"
+description: "How CAD Explorer scans for entries, which assets each file type loads from disk, and which URL query parameters control the active scan."
+---
+
+CAD Explorer discovers displayable entries by scanning a directory for known file extensions. It does not inspect Python generator source files for discovery — only the presence of output files on disk determines what appears in the sidebar. Each file type resolves a distinct set of assets, described below.
+
+## Entry discovery
+
+The viewer scans for files with the following suffixes:
+
+```text
+.step   .stp   .stl   .dxf   .urdf
+```
+
+Sidebar grouping follows the exact directory structure under the active scan directory. No hardcoded part or assembly roots are used.
+
+## File type asset loading
+
+<Tabs>
+  <Tab title="STEP part">
+    A STEP part entry is a single `.step` or `.stp` file. The viewer loads render and topology assets from a package-local sidecar directory named `.<step-filename>/` alongside the source file.
+
+    **Assets loaded:**
+
+    | Asset | Path |
+    |---|---|
+    | Render mesh | `<cad-dir>/.../<step-filename>/model.glb` |
+    | Topology data | `<cad-dir>/.../<step-filename>/topology.json` |
+    | Topology binary | `<cad-dir>/.../<step-filename>/topology.bin` |
+
+    These are generated artifacts. Do not hand-edit them — regenerate using `skills/cad/scripts/gen_step_part`.
+  </Tab>
+  <Tab title="STEP assembly">
+    A STEP assembly entry also uses a `.<step-filename>/` sidecar directory, but additionally reads assembly composition data.
+
+    **Assets loaded:**
+
+    | Asset | Path |
+    |---|---|
+    | Render mesh | `<cad-dir>/.../<step-filename>/model.glb` (required) |
+    | Topology data | `<cad-dir>/.../<step-filename>/topology.json` |
+    | Assembly composition | `<cad-dir>/.../<step-filename>/assembly.root` |
+    | Component meshes (native STEP) | `<cad-dir>/.../<step-filename>/components/*.glb` |
+
+    Generated Python assemblies link to scanned part GLBs. Imported native STEP assemblies embed `components/*.glb` URLs in the topology composition instead.
+
+    Regenerate using `skills/cad/scripts/gen_step_assembly`.
+  </Tab>
+  <Tab title="DXF">
+    DXF entries are displayed as read-only flat-pattern views. No sidecar directory is used.
+
+    **Asset loaded:**
+
+    | Asset | Path |
+    |---|---|
+    | Flat-pattern data | `<cad-dir>/.../*.dxf` (authored file, loaded directly) |
+
+    The flat-pattern viewer UI lives in `viewer/components/DxfViewer.js`. Picking, refs, and drawing tools are not available for DXF entries.
+  </Tab>
+  <Tab title="STL">
+    STL entries load the mesh file directly with no sidecar.
+
+    **Asset loaded:**
+
+    | Asset | Path |
+    |---|---|
+    | Mesh | `<cad-dir>/.../*.stl` (standalone or configured exported mesh) |
+
+    The file picker label for STL entries shows `.stl`.
+  </Tab>
+  <Tab title="URDF">
+    URDF entries load the robot description XML and all mesh files it references.
+
+    **Assets loaded:**
+
+    | Asset | Path |
+    |---|---|
+    | Robot description | `<cad-dir>/.../*.urdf` (generated XML, loaded directly) |
+    | Link meshes | STL filenames referenced inside the `.urdf` XML |
+
+    URDF entries are read-only robot views with interactive joint sliders. They do not expose picking, refs, or drawing tools.
+
+    Regenerate using `skills/urdf/scripts/gen_urdf`.
+  </Tab>
+</Tabs>
+
+## URL query parameters
+
+Query parameters set the initial state of the viewer and act as shareable links.
+
+| Parameter | Description |
+|---|---|
+| `?dir=` | Sets the active scan directory. Defaults to the harness CAD directory when omitted. |
+| `?file=` | Selects the active CAD entry on load. |
+| `?refs=` | Carries `@cad[...]` prompt references into the workspace. |
+| `?resetPersistence=1` | Clears all CAD Explorer browser state for the current origin, then removes itself from the URL before the app renders. |
+
+<Note>
+  The `?resetPersistence=1` parameter self-removes from the URL after clearing storage. The page renders in a clean state without requiring a second navigation.
+</Note>
+
+## UI components
+
+The main viewer and workspace logic is split across three files:
+
+- **`viewer/components/CadViewer.js`** — 3D viewer UI for STEP and STL entries.
+- **`viewer/components/DxfViewer.js`** — Flat-pattern viewer UI for DXF entries.
+- **`viewer/components/CadWorkspace.js`** — Workspace shell, sidebar, and tab management.

@@ -1,0 +1,86 @@
+---
+title: "CAD Explorer: local 3D model viewer for all CAD files"
+description: "Browse and inspect generated STEP parts, assemblies, STL meshes, DXF flat patterns, and URDF robots in a local web viewer with no backend."
+---
+
+CAD Explorer is a local web application that lets you browse and inspect all geometry produced by the text-to-cad harness. It runs entirely on your machine with no backend to host, scanning a directory of CAD files and rendering them live. The viewer is read-only with respect to the files it scans; it never modifies source or generated artifacts.
+
+## Starting the viewer
+
+<Steps>
+  <Step title="Install viewer dependencies">
+    From the repository root, navigate to the `viewer/` directory and install npm packages.
+
+    ```bash
+    cd viewer
+    npm install
+    ```
+  </Step>
+  <Step title="Start the development server">
+    Run the Vite dev server. The `dev` script runs `vite dev`, which starts the CAD catalog endpoint and websocket for live updates.
+
+    ```bash
+    npm run dev
+    ```
+  </Step>
+  <Step title="Open the viewer">
+    Open the following URL in your browser:
+
+    ```text
+    http://localhost:4178
+    ```
+
+    The viewer scans the directory from the `?dir=` query parameter, defaulting to the harness CAD directory.
+  </Step>
+</Steps>
+
+## Supported file types
+
+<CardGroup cols={2}>
+  <Card title="STEP parts" icon="cube">
+    Single-body parts exported as `.step` or `.stp`. The viewer loads a package-local GLB mesh and topology data from a sidecar directory named `.<step-filename>/`.
+  </Card>
+  <Card title="STEP assemblies" icon="cubes">
+    Multi-component assemblies. The viewer reads `assembly.root` for composition and loads component GLBs from the sidecar directory or from `components/*.glb` for native STEP assemblies.
+  </Card>
+  <Card title="STL meshes" icon="shapes">
+    Standalone `.stl` files are loaded directly as mesh geometry. STL entries show `.stl` in the file picker label.
+  </Card>
+  <Card title="DXF flat patterns" icon="vector-square">
+    Authored `.dxf` files are displayed as read-only flat-pattern views. Picking, refs, and drawing tools are not available for DXF entries.
+  </Card>
+  <Card title="URDF robots" icon="robot">
+    Generated `.urdf` XML files and their referenced STL meshes are loaded directly. URDF entries include interactive joint sliders but do not expose picking, refs, or drawing tools.
+  </Card>
+</CardGroup>
+
+## Prompt workflow
+
+The viewer produces `@cad[...]` references that agents can use to make geometry-aware follow-up edits.
+
+- **Copying refs** — Geometry selectors are exposed through inspector state, not a separate canvas pick mode. STEP part and assembly entries support face, edge, and corner picking from selector proxy geometry. Copied ref shapes include whole entries, occurrences, and shape selectors such as `@cad[<repo-relative-cad-path>]`, `@cad[<repo-relative-cad-path>#o1.2]`, `@cad[<repo-relative-cad-path>#f12]`, and `@cad[<repo-relative-cad-path>#o1.2.f12,f13,e7,v4]`.
+- **Ref paths** — The path inside `@cad[...]` is the repository-relative STEP path without the `.step` or `.stp` suffix and includes the `models/` directory prefix.
+- **Assembly refs** — Face, edge, and corner selectors for assemblies target the assembly entry, using generated assembly STEP topology.
+- **Annotated screenshots** — Drawing tools and screenshots are communication aids. If a screenshot and a `@cad[...]` ref disagree, trust the ref and resolve it from source STEP data using `skills/cad/scripts/cadref`.
+
+## Hot reload behavior
+
+The viewer uses Vite's websocket connection and a CAD catalog endpoint for real-time updates — it does not poll the browser.
+
+When external tools add, remove, or change any of the following files under the active scan directory, Vite asks the client to rescan and remount the workspace automatically:
+
+- `.step`, `.stp`, `.stl`, `.dxf`, `.urdf` source files
+- `.<step-filename>/*.glb` render assets
+- `.<step-filename>/topology.json` or `.<step-filename>/topology.bin`
+
+## UX capabilities
+
+| Entry type | Face/edge/corner picking | Joint sliders | Read-only |
+|---|---|---|---|
+| STEP part | Yes | No | No |
+| STEP assembly | Yes | No | No |
+| STL | No | No | No |
+| DXF | No | No | Yes |
+| URDF | No | Yes | Yes |
+
+The workspace selects one file at a time. Per-file view, reference, drawing, and tool state is restored from session `tabs` state when a file is selected again. Sidebar grouping follows the exact directory structure under the active scan directory.

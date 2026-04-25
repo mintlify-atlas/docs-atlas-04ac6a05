@@ -1,0 +1,124 @@
+---
+title: 'Validate and review CAD geometry using cadref tools'
+description: 'Validation policy for CAD edits: non-visual generator assertions, snapshot rendering, cadref diff and planes, and common review scenarios.'
+---
+
+Good CAD validation starts with the cheapest proof that is strong enough, then escalates to visual review only when numeric checks are insufficient. This page covers the full validation stack: generator assertions, `cadref` tools, and the `snapshot` renderer — and explains when to use each.
+
+## Validation policy
+
+Do not rely on perspective screenshots as the primary evidence of correctness. Prefer non-visual checks first:
+
+- Generator assertions — validity, solid count, bounds, expected dimensions, expected feature positions
+- Interference or clearance checks for mating parts and assemblies
+- Placement or transform assertions for derived part locations
+- `cadref inspect` when the task depends on stable part, occurrence, body, face, edge, or corner refs
+- `cadref planes` for major coplanar plane groups
+- `cadref diff` for before/after selector-level geometry or topology changes
+
+Add visual review for complex geometry, orientation-dependent changes, broad shape edits across multiple faces, or whenever numeric checks do not make the result obvious.
+
+Match validation depth to risk:
+
+| Change type | Recommended checks |
+| --- | --- |
+| Simple part edit | Generator assertions, key bounds, solid count, targeted `@cad[...]` resolution |
+| Fit or assembly edit | Placement assertions, interference or clearance checks |
+| Complex topology or broad shape edit | All of the above plus `snapshot` visual review |
+| Before/after selector check | `cadref diff` |
+| Major plane identification | `cadref planes` |
+
+## Snapshot tool
+
+Use `scripts/snapshot` when an image is the cheapest way to answer the review question. The tool renders verification PNGs from existing GLB or STL meshes and does not generate missing mesh artifacts.
+
+### Basic usage
+
+```bash
+# Render a part GLB from an isometric view
+python <cad-skill>/scripts/snapshot path/to/.part.step/model.glb \
+  --out /tmp/cad-renders/review.png
+
+# Render an assembly GLB (regenerate first if stale)
+python <cad-skill>/scripts/gen_step_assembly path/to/assembly.py
+python <cad-skill>/scripts/snapshot path/to/.assembly.step/model.glb \
+  --out /tmp/cad-renders/assembly.png
+
+# Render a part STL
+python <cad-skill>/scripts/snapshot path/to/part.stl \
+  --out /tmp/cad-renders/part-stl.png
+```
+
+### Multiple views
+
+```bash
+python <cad-skill>/scripts/snapshot path/to/.part.step/model.glb \
+  --views isometric,top,right --out-dir /tmp/cad-renders
+```
+
+Supported fixed views: `front`, `back`, `right`, `left`, `top`, `bottom`, `isometric`. Use `--views all` with `--out-dir` to render every fixed view in one mesh load.
+
+### Align to a face ref
+
+```bash
+python <cad-skill>/scripts/snapshot path/to/.part.step/model.glb \
+  --align-ref '@cad[models/path/to/part#f2]' \
+  --out /tmp/cad-renders/part-aligned.png
+```
+
+`--align-ref` resolves one face or edge ref and automatically picks the closest orthographic view, useful for orientation-dependent review of a specific surface.
+
+<Note>
+  Write snapshot outputs to `/tmp/...` or another scratch directory. Do not store review images under `models/` or other source directories.
+</Note>
+
+### Output guidelines
+
+- Start with one targeted PNG view.
+- Add an isometric PNG when orientation matters.
+- Send renders to the user as soon as they are available so incorrect work can be caught early.
+- Skip image generation for very large meshes or assemblies and rely on non-visual checks instead — say so explicitly if you do.
+
+## cadref diff for before/after comparison
+
+`cadref diff` compares two STEP entries at the selector level without requiring a visual render.
+
+```bash
+python <cad-skill>/scripts/cadref diff models/path/to/before models/path/to/after --json
+```
+
+The JSON output includes `topologyChanged`, `geometryChanged`, and `bboxChanged` flags, face/edge/shape count deltas, and bbox center/size deltas. Use this to confirm a change only affected the intended geometry and did not invalidate existing prompt refs.
+
+## cadref planes for wall and plate identification
+
+`cadref planes` groups major coplanar face bands by dominant axis and plane coordinate.
+
+```bash
+python <cad-skill>/scripts/cadref planes models/path/to/entry --json
+python <cad-skill>/scripts/cadref planes '@cad[models/path/to/entry]' --json
+```
+
+Use this when you need to identify the main plates or walls of a part instead of guessing from screenshots. The output includes total area, face count, merged bounding box, and contributing selectors for each group.
+
+## Common validation scenarios
+
+<AccordionGroup>
+  <Accordion title="How do I confirm a dimension or bound is correct?">
+    Add an assertion in the generator script using `build123d` bounding box APIs, or use `cadref inspect '@cad[path/to/entry]' --json` and check the `bounds` fields in the returned summary. For precise face positions, use `--detail --facts` on the specific face ref.
+  </Accordion>
+  <Accordion title="How do I check that a face I edited still resolves?">
+    Run `cadref inspect '@cad[path/to/entry#f<n>]' --json` after regenerating. A structured error and non-zero exit means the selector no longer resolves — the topology changed and the ordinal is stale.
+  </Accordion>
+  <Accordion title="When should I use snapshot versus cadref?">
+    Use `cadref` first. It is faster, machine-readable, and does not require a working GLB. Add `snapshot` when the change is orientation-dependent, spans many faces, or you need to confirm visual shape — and when a GLB already exists or can be generated cheaply.
+  </Accordion>
+  <Accordion title="How do I validate an assembly placement?">
+    Use generator-level transform assertions (check the 16-number matrix values), then run `cadref inspect` on the assembly ref with `--detail --facts` to confirm occurrence bounding boxes. For fit or clearance checks, compute the expected distance from occurrence bbox centers or edges.
+  </Accordion>
+  <Accordion title="How do I know if an edit broke any existing prompt refs?">
+    Run `cadref diff models/path/to/before models/path/to/after --json` before and after regeneration. If `topologyChanged` is `true`, re-resolve all face and edge ordinals that were referenced in the thread before reusing them.
+  </Accordion>
+  <Accordion title="Can I run generation and snapshot in parallel?">
+    No. Do not run generation tools, `cadref`, and `snapshot` in parallel against geometry that is still changing in the same edit loop. Rebuild first, then inspect, then render.
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,88 @@
+---
+title: "Python virtual environment setup for CAD generation"
+description: "How to create and activate the repo-local Python 3.11 virtual environment with all CAD dependencies required by the Text to CAD skill tools."
+---
+
+The Text to CAD harness requires a Python 3.11 virtual environment with specific CAD dependencies. All generation and inspection scripts expect these packages to be available and will fail to import core modules such as `build123d` and `OCP` if the environment is missing or incomplete. The repo-local `.venv` is the preferred runtime — always invoke scripts through `.venv/bin/python` rather than any system or global Python installation.
+
+## Setup
+
+<Steps>
+  <Step title="Create the virtual environment">
+    From the repository root, create a Python 3.11 virtual environment named `.venv`:
+
+    ```bash
+    python3.11 -m venv .venv
+    ```
+  </Step>
+
+  <Step title="Upgrade pip">
+    Upgrade `pip` inside the new environment before installing packages:
+
+    ```bash
+    ./.venv/bin/python -m pip install --upgrade pip
+    ```
+  </Step>
+
+  <Step title="Install CAD dependencies">
+    Install all required packages from `requirements-cad.txt`:
+
+    ```bash
+    ./.venv/bin/pip install -r requirements-cad.txt
+    ```
+
+    `requirements-cad.txt` composes the full dependency set from three sources:
+
+    ```text
+    -r skills/cad/requirements.txt
+    -r skills/urdf/requirements.txt
+    vtk
+    ```
+  </Step>
+
+  <Step title="Verify the installation">
+    Confirm the key packages import correctly:
+
+    ```bash
+    ./.venv/bin/python -c "import build123d, OCP; print('OK')"
+    ```
+  </Step>
+</Steps>
+
+## Installed packages
+
+The combined install resolves packages from all three requirement sources:
+
+| Package | Source | Purpose |
+|---|---|---|
+| `build123d` | `skills/cad/requirements.txt` | Parametric CAD kernel; used by all part and assembly generators. |
+| `OCP` | installed with `build123d` | Python bindings for OpenCASCADE, the underlying geometry engine. |
+| `ezdxf` | `skills/cad/requirements.txt` | DXF file authoring for `gen_dxf()` outputs. |
+| `numpy` | `skills/cad/requirements.txt` | Numerical arrays; used in mesh and transform operations. |
+| `trimesh` | `skills/cad/requirements.txt` | Mesh I/O and processing for STL and GLB pipelines. |
+| `yourdfpy` | `skills/urdf/requirements.txt` | URDF parsing and validation for `gen_urdf()` outputs. |
+| `vtk` | `requirements-cad.txt` | Rendering backend used by the `snapshot` script. |
+
+## Using the environment
+
+Always invoke skill scripts through the virtual environment interpreter:
+
+```bash
+./.venv/bin/python skills/cad/scripts/gen_step_part models/path/to/part.py
+./.venv/bin/python skills/cad/scripts/snapshot models/path/to/.part.step/model.glb \
+  --view isometric --out /tmp/cad-renders/review.png
+```
+
+Run all commands from the repository root so that relative target paths resolve correctly.
+
+<Warning>
+If `.venv` is missing or `import build123d` fails, no generation or inspection script will run successfully. Re-create and re-install the environment from the repository root before running any CAD tools:
+
+```bash
+python3.11 -m venv .venv
+./.venv/bin/python -m pip install --upgrade pip
+./.venv/bin/pip install -r requirements-cad.txt
+```
+
+Do not attempt to install CAD packages into a system Python or a different virtual environment — version mismatches between `build123d` and `OCP` will cause import errors.
+</Warning>

@@ -1,0 +1,93 @@
+---
+title: "CAD Explorer browser state, storage keys, persistence"
+description: "Storage keys and their contents, React state flush timing on pagehide and beforeunload, and error handling when storage is full or blocked."
+---
+
+CAD Explorer stores all state in the browser — there is no server-side session. Persistence is owned by `viewer/lib/workbench/persistence.js` and is split across `sessionStorage` and `localStorage` depending on whether data should survive tab close. React state updates immediately; browser-storage writes are coalesced and flushed at safe points described below.
+
+## Storage keys
+
+### Session storage
+
+Session storage keys are scoped to the browser tab and are cleared when the tab is closed.
+
+**`cad-explorer:workbench-session:v2`**
+
+Stores the scratch workspace in a canonical shape:
+
+```json
+{
+  "version": "...",
+  "global": {},
+  "tabs": {
+    "selectedKey": "...",
+    "openOrder": [],
+    "byKey": {}
+  }
+}
+```
+
+This key captures the full tab state — which file is open, open tab order, and per-tab view and tool state — so that switching back to a file restores where you left off.
+
+<Note>
+  Directory expansion state is no longer stored in a separate file-explorer key. It is part of the workspace global state inside this session key.
+</Note>
+
+**`cad-explorer:dxf-bend-overrides:v1`**
+
+Stores per-file DXF bend overrides for the active browser tab. These overrides are intentionally session-scoped so they do not leak across tabs.
+
+### Local storage
+
+Local storage keys persist across tab close and browser restarts for the same origin.
+
+**`cad-explorer:workbench-global:v1`**
+
+Stores global workspace state used across reloads. Contents include:
+
+- Search query
+- Expanded directories in the sidebar
+- Sidebar open/closed state
+- Tool widths
+
+**`cad-explorer:look-settings`**
+
+Stores visual look settings for the 3D viewer (lighting, material, and display preferences).
+
+**`cad-explorer:workbench-glass-tone:v1`**
+
+Stores the workspace glass tone selection.
+
+**`cad-explorer-theme`**
+
+Stores the forced dark theme preference.
+
+## React state and flush timing
+
+React state updates immediately when the user interacts with the workspace. Browser-storage writes are coalesced briefly rather than written on every state change, to avoid redundant writes during rapid interactions.
+
+Writes are flushed at the following moments:
+
+- **`pagehide`** event — fired when the browser navigates away from the page.
+- **`beforeunload`** event — fired when the tab is about to close or reload.
+- **Workspace unmount** — when the React workspace component is torn down.
+
+<Note>
+  Because writes are coalesced, a hard browser crash between flush events may discard the most recent state changes. Tab close and navigation are safe because both `pagehide` and `beforeunload` trigger a flush.
+</Note>
+
+## Error handling
+
+If a write fails because storage is blocked (for example, in a private browsing mode with storage disabled) or because storage is full, the workspace shows a status toast notifying you of the failure.
+
+<Note>
+  A failed write does not crash the viewer. React state remains intact for the current session; only the persistence to browser storage is skipped.
+</Note>
+
+## Clearing all state
+
+To reset all CAD Explorer browser state for the current origin, append `?resetPersistence=1` to any viewer URL. The parameter clears all storage keys and removes itself from the URL before the app renders, leaving the viewer in a clean initial state.
+
+```text
+http://localhost:4178?resetPersistence=1
+```

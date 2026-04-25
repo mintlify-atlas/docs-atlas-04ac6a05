@@ -1,0 +1,184 @@
+---
+title: 'CAD generator contract, envelopes, and source types'
+description: 'How to structure gen_step() and gen_dxf() generators, part and assembly envelope fields, and generator rules for idempotent CAD sources.'
+---
+
+Every CAD artifact starts from either a Python generator script or a direct STEP/STP file. The generator contract defines how each source type exposes its output locations, shape data, and optional mesh settings. Following this contract lets the skill tools discover, regenerate, and package artifacts without any harness-level configuration.
+
+## Source types
+
+The CAD skill recognizes three source types:
+
+- **Generated part** — a Python file with a top-level zero-argument `gen_step()` that returns a part envelope containing `shape` and `step_output`.
+- **Generated assembly** — a Python file with a top-level zero-argument `gen_step()` that returns an assembly envelope with either flat `instances` or recursive `children`, plus `step_output`.
+- **Imported STEP/STP** — a direct `.step` or `.stp` file passed to `gen_step_part` or `gen_step_assembly` with no Python wrapper. Do not create placeholder generators for imported files.
+
+Helper modules may live alongside generators as long as they do not implement a generator contract themselves. A generated part may also define `gen_dxf()` in the same file to produce a DXF sidecar.
+
+## Part envelope fields
+
+`gen_step()` for parts must return a dictionary (or object) with at least `shape` and `step_output`. All other fields are optional.
+
+<ParamField body="shape" type="build123d.Shape" required>
+  The geometry to export. Pass any `build123d.Shape` subclass — `Solid`, `Compound`, `Part`, etc. Set color directly on the shape via `shape.color = build123d.Color(r, g, b)` before returning; color is not an envelope field.
+</ParamField>
+
+<ParamField body="step_output" type="string" required>
+  Relative path to the generated `.step` output file. Must use POSIX `/` separators and resolve relative to the owning Python script, not the current working directory.
+</ParamField>
+
+<ParamField body="export_stl" type="boolean">
+  When `true`, also write an STL mesh alongside the STEP output. Defaults to `false`.
+</ParamField>
+
+<ParamField body="stl_output" type="string">
+  Relative path for the generated `.stl` file. Required when `export_stl` is `true` and you want a path other than the default.
+</ParamField>
+
+<ParamField body="stl_tolerance" type="number">
+  Linear deflection tolerance for STL tessellation in millimeters. Lower values produce finer meshes.
+</ParamField>
+
+<ParamField body="stl_angular_tolerance" type="number">
+  Angular deflection tolerance for STL tessellation in radians.
+</ParamField>
+
+<ParamField body="glb_tolerance" type="number">
+  Linear deflection tolerance for GLB tessellation used by the viewer. Lower values produce finer meshes at the cost of larger files.
+</ParamField>
+
+<ParamField body="glb_angular_tolerance" type="number">
+  Angular deflection tolerance for GLB tessellation in radians.
+</ParamField>
+
+<ParamField body="skip_topology" type="boolean">
+  When `true`, the tool emits a GLB without writing selector topology sidecars (`topology.json` / `topology.bin`). Use this for parts that do not need `@cad[...]` selector resolution.
+</ParamField>
+
+## Assembly envelope fields
+
+`gen_step()` for assemblies must return exactly one of `instances` (flat) or `children` (recursive), plus `step_output`.
+
+### Flat instances
+
+Each entry in `instances` must define:
+
+- `path` — STEP/STP path relative to the assembly generator file
+- `name` — selector-safe instance name (letters, numbers, `.`, `_`, `-` only)
+- `transform` — 16-number row-major 4×4 transform matrix
+- `use_source_colors` (optional boolean, default `true`) — set `false` to render with viewer default material instead of referenced source colors
+
+### Recursive children
+
+Each node in `children` must define:
+
+- `name` — selector-safe instance name
+- `transform` — 16-number row-major 4×4 transform matrix
+
+Each node may also define:
+
+- `path` — STEP/STP path relative to the assembly generator file (makes the node a leaf component)
+- `children` — non-empty list of child nodes (makes the node a subassembly)
+- `use_source_colors` (optional boolean, default `true`)
+
+Sibling `name` values must be unique at every level. Empty subassemblies, invalid names, absolute paths, backslash paths, and `.` path segments are rejected by the tool.
+
+## Python examples
+
+<Tabs>
+  <Tab title="Part generator">
+
+```python
+# models/bracket/bracket.py
+from pathlib import Path
+import build123d as bd
+
+def gen_step():
+    b = bd.Box(50, 30, 10)
+    b.color = bd.Color(0.6, 0.6, 0.8)
+    return {
+        "shape": b,
+        "step_output": "bracket.step",
+        "export_stl": True,
+        "stl_output": "bracket.stl",
+    }
+```
+
+  </Tab>
+  <Tab title="Assembly generator">
+
+```python
+# models/assembly/robot_arm.py
+import math
+
+def gen_step():
+    base_transform = [
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+    ]
+    link_transform = [
+        1, 0, 0,    0,
+        0, 1, 0,  100,
+        0, 0, 1,    0,
+        0, 0, 0,    1,
+    ]
+    return {
+        "step_output": "robot_arm.step",
+        "children": [
+            {
+                "name": "base",
+                "path": "../base/base.step",
+                "transform": base_transform,
+            },
+            {
+                "name": "link1",
+                "path": "../link/link.step",
+                "transform": link_transform,
+            },
+        ],
+    }
+```
+
+  </Tab>
+</Tabs>
+
+## DXF envelope fields
+
+`gen_dxf()` must return:
+
+- `document` — an object with a callable `saveas(path)` method (typically an `ezdxf` drawing)
+- `dxf_output` — relative path to the generated `.dxf` output file
+
+## Generator rules
+
+Every generator script must follow these rules to work reliably with the skill tools:
+
+1. **Runnable from the project environment.** The script must import cleanly from the virtualenv that provides `build123d` and `OCP`.
+2. **Path-independent.** Do not rely on the current working directory. Resolve local filesystem paths from `__file__`.
+3. **Idempotent and deterministic.** Avoid timestamps, random identifiers, or nondeterministic ordering unless the design explicitly requires them.
+4. **Fail clearly.** Exit non-zero and identify the missing path and failing generator when required inputs are absent.
+5. **Explicit output locations.** Keep output paths in the envelope; do not rely on sibling naming conventions.
+
+## Imported STEP/STP targets
+
+Pass a direct STEP or STP file to `gen_step_part` or `gen_step_assembly` when there is no Python generator. The tool packages GLB and topology sidecars alongside the file.
+
+```bash
+python <cad-skill>/scripts/gen_step_part path/to/imported.step --summary
+python <cad-skill>/scripts/gen_step_part path/to/imported.step --export-stl --stl-output ../meshes/imported.stl
+python <cad-skill>/scripts/gen_step_assembly path/to/imported-assembly.step --glb-tolerance 1.0
+```
+
+Available CLI flags for imported targets: `--export-stl`, `--stl-output`, `--stl-tolerance`, `--stl-angular-tolerance`, `--glb-tolerance`, `--glb-angular-tolerance`, `--color`, and `--skip-topology` (parts only). These flags are not persisted — pass them each time.
+
+## Axis and units
+
+Generated render artifacts use a Y-up, meters pipeline:
+
+- Build profiles in the XY plane with **Y as the height axis**.
+- Extrude along Z for depth or width.
+- Keep the part floor at Y = 0 unless the design requires otherwise.
+
+`build123d.export_gltf` auto-scales millimeters to meters for GLB export. The viewer and `snapshot` camera presets all use `up = (0, 1, 0)`. Parts built Z-up will render rotated — apply a terminal `shape.rotate(Axis.X, -90)` if you must inherit Z-up geometry.

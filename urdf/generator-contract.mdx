@@ -1,0 +1,147 @@
+---
+title: "URDF generator contract: gen_urdf() and its envelope"
+description: "The gen_urdf() envelope contract, viewer pose metadata using the texttocad: namespace, and mesh reference guidelines for Python URDF sources."
+---
+
+The Python source that defines `gen_urdf()` is the source of truth for every URDF output in the project. The generated `.urdf` file is a derived artifact — do not hand-edit it. When you need to change robot structure, mesh filenames, joint limits, or viewer pose presets, edit the Python source and then regenerate the explicit URDF target with `scripts/gen_urdf`.
+
+## Envelope contract
+
+`gen_urdf()` must be a top-level, zero-argument function that returns a dictionary with exactly two fields.
+
+<ParamField body="xml" type="string" required>
+  The complete URDF XML document as a string. Must be valid XML with `<robot>` as the root element and a non-empty `name` attribute.
+</ParamField>
+
+<ParamField body="urdf_output" type="string" required>
+  Relative path to the generated `.urdf` file. Must use POSIX `/` separators, end in `.urdf`, and be relative to the owning Python source file. The URDF skill runtime resolves this as a filesystem path — it does not prepend a harness root such as `models/`.
+</ParamField>
+
+The runtime calls only `gen_urdf()`. It does not invoke any other function from the source file and does not regenerate STEP, STL, GLB/topology, DXF, or CAD render artifacts.
+
+## Python example
+
+A minimal `gen_urdf()` implementation returning a two-link robot:
+
+```python
+import textwrap
+
+def gen_urdf():
+    xml = textwrap.dedent("""\
+        <?xml version="1.0"?>
+        <robot name="two_link_arm"
+               xmlns:texttocad="https://tom-cad.dev/ns/texttocad-urdf/1">
+
+          <link name="base_link">
+            <visual>
+              <geometry>
+                <mesh filename="meshes/base_link.stl"/>
+              </geometry>
+            </visual>
+          </link>
+
+          <link name="forearm">
+            <visual>
+              <geometry>
+                <mesh filename="meshes/forearm.stl"/>
+              </geometry>
+            </visual>
+          </link>
+
+          <joint name="shoulder" type="revolute">
+            <parent link="base_link"/>
+            <child link="forearm"/>
+            <origin xyz="0 0 0.1" rpy="0 0 0"/>
+            <axis xyz="0 1 0"/>
+            <limit lower="-1.57" upper="1.57" effort="10" velocity="1"/>
+          </joint>
+
+          <texttocad:poses>
+            <texttocad:pose name="home">
+              <texttocad:joint name="shoulder" value="0"/>
+            </texttocad:pose>
+            <texttocad:pose name="reach">
+              <texttocad:joint name="shoulder" value="45"/>
+            </texttocad:pose>
+          </texttocad:poses>
+
+        </robot>
+    """)
+
+    return {
+        "xml": xml,
+        "urdf_output": "two_link_arm.urdf",
+    }
+```
+
+## Viewer pose metadata
+
+When the workbench UI needs named robot poses, encode them as `texttocad:` namespaced XML inside the generated URDF. The CAD viewer reads this extension to populate the URDF file sheet with named poses. Treat this metadata as generator-owned, workspace-specific extension data — not standard URDF.
+
+### Namespace declaration
+
+Declare the namespace on the `<robot>` root element:
+
+```xml
+xmlns:texttocad="https://tom-cad.dev/ns/texttocad-urdf/1"
+```
+
+### Pose structure
+
+Store presets inside `<texttocad:poses>`. Each preset uses `<texttocad:pose name="...">` with one or more `<texttocad:joint>` children.
+
+<ParamField body="texttocad:pose[name]" type="string" required>
+  A unique human-readable name for the pose preset, such as `"home"` or `"reach"`. Displayed in the viewer's pose selector.
+</ParamField>
+
+<ParamField body="texttocad:joint[name]" type="string" required>
+  The joint name as it appears in the URDF `<joint name="...">` element.
+</ParamField>
+
+<ParamField body="texttocad:joint[value]" type="number" required>
+  The joint position for this pose. Use degrees for `revolute` and `continuous` joints; use raw linear values for `prismatic` joints — matching the units the viewer expects.
+</ParamField>
+
+### Complete XML example
+
+```xml
+<robot name="sample_robot" xmlns:texttocad="https://tom-cad.dev/ns/texttocad-urdf/1">
+
+  <!-- ... links and joints ... -->
+
+  <texttocad:poses>
+    <texttocad:pose name="home">
+      <texttocad:joint name="shoulder" value="0" />
+      <texttocad:joint name="elbow" value="45" />
+    </texttocad:pose>
+    <texttocad:pose name="reach">
+      <texttocad:joint name="shoulder" value="90" />
+      <texttocad:joint name="elbow" value="0" />
+    </texttocad:pose>
+  </texttocad:poses>
+
+</robot>
+```
+
+<Note>
+  Keep the source of truth for pose presets in the Python file that defines `gen_urdf()`. Regenerate the explicit `.urdf` target after any change — never edit the generated XML directly.
+</Note>
+
+## Mesh reference guidelines
+
+URDF visual mesh filenames must be stable relative to the generated `.urdf` file, or must use a package URI convention that the consuming environment understands.
+
+- Use relative paths when the mesh files sit alongside the generated URDF:
+  ```xml
+  <mesh filename="meshes/forearm.stl"/>
+  ```
+- Use package URIs when the consuming ROS or viewer environment resolves them:
+  ```xml
+  <mesh filename="package://my_robot_description/meshes/forearm.stl"/>
+  ```
+
+When using package URIs, confirm the consuming environment resolves the package root the same way the generated URDF expects. Do not use URDF XML as the source of truth for CAD placement — derive visual mesh references from the same assembly or source data that owns the CAD instance payload.
+
+<Warning>
+  `scripts/gen_urdf` does not regenerate mesh files. If URDF mesh references depend on changed CAD geometry, use the CAD skill to regenerate the affected STEP or STL outputs separately before regenerating the URDF.
+</Warning>
